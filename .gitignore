@@ -230,3 +230,4 @@ output/*
 !output/.gitkeep
 
 .code/
+.*-companion/
