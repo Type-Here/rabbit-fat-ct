@@ -113,7 +113,25 @@ Test case: CT of a rabbit head, 147 slices 512×512, slices 6–147 (ImageJ numb
 | 3D fat count inside the outline | — | 1,202 voxels |
 
 The 3D count was also checked against a literal copy of the R loops on random volumes.
-A whole-body case analysed with the original workflow is still needed for a full check.
+A whole-body case analyzed with the original workflow is still needed for a full check.
+
+---
+
+### Download Checks
+
+  Checksum (Linux / macOS, in the download folder):
+```sh
+  sha256sum -c SHA256SUMS.txt --ignore-missing      # Linux
+  shasum -a 256 -c SHA256SUMS.txt --ignore-missing  # macOS
+```
+  Windows (PowerShell): compare the output with the line in SHA256SUMS.txt
+```bat      
+Get-FileHash RabbitFatCT-windows.zip -Algorithm SHA256
+```
+  Provenance (requires the GitHub CLI):
+```sh
+  gh attestation verify RabbitFatCT-windows.zip --repo OWNER/Rabbit_Fat_CT_Estimation
+```
 
 ---
 
