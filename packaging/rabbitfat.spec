@@ -8,11 +8,15 @@ import sys
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # SPECPATH = folder of this file (set by PyInstaller)
 SRC = os.path.join(ROOT, "src")
 NAME = "RabbitFatCT"
+ASSETS = os.path.join(ROOT, "assets")
+# Icon of the executable / app: .ico for Windows, .icns for macOS (ignored on Linux)
+ICON = os.path.join(ASSETS, "icon.icns" if sys.platform == "darwin" else "icon.ico")
 
 a = Analysis(
     [os.path.join(SRC, "viewer.py")],
     pathex=[SRC],  # the modules import each other flat (from roi import ...)
-    datas=[(os.path.join(ROOT, "config.yaml"), ".")],  # default config, found by viewer.find_config
+    datas=[(os.path.join(ROOT, "config.yaml"), "."),         # default config, found by viewer.find_config
+           (os.path.join(ASSETS, "icon.png"), "assets")],   # window icon, loaded in viewer.main
     hiddenimports=[],
     excludes=[
         # only one Qt binding may end up in the package: pyqtgraph would otherwise pick up any installed one
@@ -31,6 +35,7 @@ exe = EXE(
     exclude_binaries=True,  # "onedir": starts fast; "onefile" would unpack ~200 MB to a temp folder at every launch
     name=NAME,
     console=False,  # no terminal window; errors are shown in dialogs (viewer.install_error_dialog)
+    icon=ICON,
     upx=False,
 )
 
@@ -40,6 +45,7 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name=f"{NAME}.app",
+        icon=ICON,
         bundle_identifier="org.rabbitfat.ct",
         info_plist={"NSHighResolutionCapable": True},
     )

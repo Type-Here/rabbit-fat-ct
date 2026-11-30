@@ -32,7 +32,8 @@ The program is not digitally signed, so the first time the system asks for confi
 
 ### Measure a rabbit
 
-1. Start the program and choose the **folder with the DICOM files** of one CT series.
+1. Start the program, then *File → Open DICOM folder* (**Ctrl+O**) and choose the **folder with the DICOM files**
+   of one CT series. The selection buttons stay disabled until a CT is open.
 2. Scroll to the most cranial slice of the body and press **C** (*Set cranial*), then to the most caudal one and press **V** (*Set caudal*).
    Two colored marks appear on the slice bar at the bottom.
 3. Press **P** (*Draw polygon*) and click around the body, leaving out the table and positioning aids.
@@ -40,6 +41,7 @@ The program is not digitally signed, so the first time the system asks for confi
    so check a few slices along the body and drag the points if needed.
 4. Press **R** (*Run analysis*), choose the results file (`results.csv`): the result is shown and a row is added to the file.
 5. Optional: *Save ROI* stores slices and outline in a `.json` file, to repeat or check the measurement later (*Load ROI*).
+6. Next rabbit: *File → Open DICOM folder* again. The selection of the previous CT is cleared, so save it first if needed.
 
 | Key / gesture | Action |
 |---|---|
@@ -130,7 +132,7 @@ Get-FileHash RabbitFatCT-windows.zip -Algorithm SHA256
 ```
   Provenance (requires the GitHub CLI):
 ```sh
-  gh attestation verify RabbitFatCT-windows.zip --repo OWNER/Rabbit_Fat_CT_Estimation
+  gh attestation verify RabbitFatCT-windows.zip --repo Type-Here/Rabbit_Fat_CT_Estimation
 ```
 
 ---
