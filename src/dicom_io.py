@@ -14,9 +14,17 @@ import os
 def load_dicom_files(path: Union[str, os.PathLike]) -> dict:
     """
     Load DICOM files from a given directory and return a dictionary containing the image data and metadata.
+    Dictionary Keys:
+    - volume: ndarray with dicom images as volume
+    - spacing: tuple with (slice_thickness, pixel_spacing_y, pixel_spacing_x)
+    - patient_id: str with the PatientID from the DICOM metadata
+    - slice_thickness: float with dicom images as slices
+    - n_slices: int, number of DICOM slices
 
     Args:
         path (str): The path to the directory containing DICOM files.
+    Returns:
+        dict: A dictionary containing the image data and metadata.
     """
     if not os.path.exists(path):
         raise FileNotFoundError(f"The specified path '{path}' does not exist.")
