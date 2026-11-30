@@ -1,0 +1,71 @@
+# Builds the double-click viewer on Windows, macOS and Linux (PyInstaller cannot cross-compile:
+# each package is built on its own OS). Run it by hand from the "Actions" tab, or push a tag "v*"
+# to also attach the zips to a GitHub Release.
+name: Build apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-latest        # Apple Silicon (M1 and newer)
+            name: macos-arm64
+          - os: ubuntu-22.04        # old glibc on purpose: the binary then runs on newer distributions too
+            name: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: System libraries needed by Qt (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1 libdbus-1-3
+
+      - name: Install dependencies (same versions as uv.lock)
+        run: uv sync --locked --python 3.12
+
+      - name: Build
+        run: uv run pyinstaller packaging/rabbitfat.spec --noconfirm
+
+      - name: Archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/RabbitFatCT -DestinationPath RabbitFatCT-${{ matrix.name }}.zip
+
+      - name: Archive (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/RabbitFatCT.app RabbitFatCT-${{ matrix.name }}.zip
+
+      - name: Archive (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf RabbitFatCT-${{ matrix.name }}.tar.gz -C dist RabbitFatCT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RabbitFatCT-${{ matrix.name }}
+          path: RabbitFatCT-${{ matrix.name }}.*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: RabbitFatCT-*
