@@ -1,0 +1,26 @@
+[project]
+name = "rabbitfat"
+version = "0.1.0"
+description = "Whole-body fat estimation in rabbits from CT DICOM images (Python port of the ImageJ + R workflow)"
+readme = "README.md"
+requires-python = ">=3.10"
+
+dependencies = [
+  "pydicom>=2.0",       # DICOM reading
+  "numpy>=1.25",
+  "scipy>=1.12",        # 3D erosion (fat count)
+  "pyyaml>=6.0",        # config.yaml
+  "matplotlib>=3.8",    # only matplotlib.path: polygon -> mask
+  "pyqtgraph>=0.13",    # viewer
+  "PyQt6>=6.5",         # viewer
+]
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",  # packaging/rabbitfat.spec -> double-click apps
+]
+
+[tool.uv]
+# This is an application (run from src/ or packaged with PyInstaller), not an installable library:
+# uv only installs the dependencies, it does not build/install the project itself.
+package = false
