@@ -22,15 +22,21 @@ from dicom_io import load_dicom_files
 import roi as roi_io  # ROI dataclass + JSON read/write/validate ("roi" alone would clash with local variables)
 
 
-def dicom_dir_choice_dialog(args):
-    return QtWidgets.QFileDialog.getExistingDirectory(None, "Open DICOMs Folder")
+def dicom_dir_choice_dialog(parent=None, start_dir=""):
+    """Folder chosen by the user, "" if canceled."""
+    return QtWidgets.QFileDialog.getExistingDirectory(parent, "Open DICOMs Folder", start_dir)
 
 
 # Marker colors, used for buttons, timeline lines and labels
 CRANIAL_COLOR = "#1f9bff"  # blue
 CAUDAL_COLOR = "#ff8c1a"   # orange
 POLYGON_COLOR = "#39d353"  # green
-MIN_SLICES = 3            # same rule as fat.count_3d / roi.validate_roi (end - start >= 2)
+def button_style(color):
+    """Bold colored text, gray when disabled (a plain "color: ..." would stay colored when disabled too)."""
+    return f"QPushButton {{ color: {color}; font-weight: bold; }} QPushButton:disabled {{ color: gray; }}"
+
+
+MIN_SLICES = 3           # same rule as fat.count_3d / roi.validate_roi (end - start >= 2)
 MAX_POLYGON_POINTS = 10   # drawing closes automatically at this many vertices
 CLOSE_RADIUS_PX = 10      # click within this many SCREEN pixels of the first vertex to close (zoom independent)
 
@@ -112,27 +118,28 @@ class AnalysisDialog(QtWidgets.QDialog):
         self.adjustSize()
 
 
-class RoiViewer(QtWidgets.QWidget):
-    """Main window: slice viewer + controls. Holds the ROI state (cranial/caudal slice index)."""
+class RoiViewer(QtWidgets.QMainWindow):
+    """Main window: menu bar + slice viewer + controls. Holds the ROI state (cranial/caudal slice index)."""
 
-    def __init__(self, volume, config, dicom_dir, out_dir=None, spacing=(1.0, 1.0, 1.0), patient_id=""):
+    def __init__(self, config, out_dir=None):
         super().__init__()
-        self.volume = volume
-        self.spacing = spacing        # voxel size (z, y, x) in mm, for the volumes in run_analysis
-        self.patient_id = patient_id
-        self.n_slices = volume.shape[0]
+        # The CT: None until one is opened (see set_volume)
+        self.volume = None
+        self.spacing = (1.0, 1.0, 1.0)  # voxel size (z, y, x) in mm, for the volumes in run_analysis
+        self.patient_id = ""
+        self.n_slices = 0
+        self.dicom_dir = None
         self.config = config          # from utils.load_config: mask value / polygon offset go into the ROI
-        self.dicom_dir = dicom_dir
-        self.out_dir = out_dir or dicom_dir  # default folder for the save dialog
+        self.out_dir_arg = out_dir    # --out from the command line; None = use the DICOM folder
+        self.out_dir = out_dir or ""  # default folder for the save dialogs
         self.roi_path = None          # last saved / loaded JSON (used later by the compute button)
         self.cranial = None  # 0-based slice index, None = not set yet
         self.caudal = None
 
         # Image viewer, with our ViewBox: wheel = change slice, Ctrl + wheel = zoom
         view = SliceWheelViewBox()
-        view.sigSliceStep.connect(lambda step: self.imv.jumpFrames(step))  # jumpFrames clips to the first/last slice
-        self.imv = pg.ImageView(view=view)
-        self.imv.setImage(volume, autoLevels=False, levels=(-250, 400))
+        view.sigSliceStep.connect(self.step_slice)
+        self.imv = pg.ImageView(view=view)  # empty until set_volume
         self.imv.getView().setAspectLocked(True)
         self.imv.ui.roiBtn.hide()
         self.imv.ui.menuBtn.hide()
@@ -143,8 +150,8 @@ class RoiViewer(QtWidgets.QWidget):
         # Buttons: mark the current slice as cranial / caudal (text colored like their marker)
         self.cranial_btn = QtWidgets.QPushButton("Set cranial (C)")
         self.caudal_btn = QtWidgets.QPushButton("Set caudal (V)")
-        self.cranial_btn.setStyleSheet(f"color: {CRANIAL_COLOR}; font-weight: bold;")
-        self.caudal_btn.setStyleSheet(f"color: {CAUDAL_COLOR}; font-weight: bold;")
+        self.cranial_btn.setStyleSheet(button_style(CRANIAL_COLOR))
+        self.caudal_btn.setStyleSheet(button_style(CAUDAL_COLOR))
         self.cranial_btn.clicked.connect(self.set_cranial)
         self.caudal_btn.clicked.connect(self.set_caudal)
         self.range_label = QtWidgets.QLabel()
@@ -164,14 +171,17 @@ class RoiViewer(QtWidgets.QWidget):
                                             symbol="o", symbolSize=8, symbolBrush=POLYGON_COLOR)
         self.imv.getView().addItem(self.draw_preview)
         self.draw_btn = QtWidgets.QPushButton("Draw polygon (P)")
-        self.draw_btn.setStyleSheet(f"color: {POLYGON_COLOR}; font-weight: bold;")
+        self.draw_btn.setStyleSheet(button_style(POLYGON_COLOR))
         self.draw_btn.clicked.connect(self.start_drawing)
         self.polygon_label = QtWidgets.QLabel()
         # Every mouse click on the image area arrives here (we use it only while drawing)
         self.imv.scene.sigMouseClicked.connect(self.on_scene_click)
 
-        # Layout: image on top, then slice label, then a horizontal row of buttons
-        layout = QtWidgets.QVBoxLayout(self)
+        # Layout: image on top, then slice label, then a horizontal row of buttons.
+        # A QMainWindow cannot take a layout directly: everything goes in a "central widget".
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+        layout = QtWidgets.QVBoxLayout(central)
         layout.addWidget(self.imv)
         layout.addWidget(self.slice_label)
         buttons = QtWidgets.QHBoxLayout()
@@ -212,14 +222,99 @@ class RoiViewer(QtWidgets.QWidget):
         run_row.addWidget(self.run_btn)
         layout.addLayout(run_row)
 
+        # Everything that needs a CT: disabled until one is opened (see enable_ct_controls).
+        # Buttons, shortcuts and menu items all have setEnabled, so one list is enough.
+        self.ct_controls = [self.cranial_btn, self.caudal_btn, self.draw_btn, self.save_btn, self.load_btn]
+
         # Keyboard shortcuts (active anywhere in the window)
         for key, slot in (("C", self.set_cranial), ("V", self.set_caudal), ("P", self.start_drawing),
-                          ("R", self.run_analysis_dialog), ("H", self.show_help), ("F1", self.show_help),
-                          ("Esc", self.cancel_drawing)):
-            QtGui.QShortcut(QtGui.QKeySequence(key), self, activated=slot)
+                          ("R", self.run_analysis_dialog), ("Esc", self.cancel_drawing)):
+            self.ct_controls.append(QtGui.QShortcut(QtGui.QKeySequence(key), self, activated=slot))
+        for key in ("H", "F1"):  # help works also without a CT
+            QtGui.QShortcut(QtGui.QKeySequence(key), self, activated=self.show_help)
+
+        self._make_menu()
+        self.enable_ct_controls(False)
 
         # Update the label every time the slice changes (slider, mouse wheel, arrow keys)
         self.imv.sigTimeChanged.connect(self.update_slice_label)
+        self.update_slice_label()
+        self.update_range_label()
+        self.update_polygon_label()
+
+    def _make_menu(self):
+        """Menu bar: File (ROI files, quit) and Help."""
+        def add(menu, text, slot, shortcut=None):
+            action = menu.addAction(text)
+            action.triggered.connect(slot)
+            if shortcut:
+                action.setShortcut(QtGui.QKeySequence(shortcut))
+            return action
+
+        file_menu = self.menuBar().addMenu("&File")
+        add(file_menu, "Open DICOM folder...", self.open_dicom_dialog, "Ctrl+O")
+        file_menu.addSeparator()
+        self.ct_controls.append(add(file_menu, "Load ROI...", self.load_roi_dialog))
+        self.ct_controls.append(add(file_menu, "Save ROI...", self.save_roi_dialog, "Ctrl+S"))
+        file_menu.addSeparator()
+        add(file_menu, "Quit", self.close, "Ctrl+Q")
+
+        help_menu = self.menuBar().addMenu("&Help")
+        add(help_menu, "Shortcuts", self.show_help)
+
+    # --- Open a CT ---
+
+    def enable_ct_controls(self, enabled):
+        for control in self.ct_controls:
+            control.setEnabled(enabled)
+
+    def step_slice(self, step):
+        """Mouse wheel: previous / next slice. jumpFrames clips to the first/last slice."""
+        if self.volume is None:
+            return  # no image: jumpFrames would fail
+        self.imv.jumpFrames(step)
+
+    def open_dicom_dialog(self):
+        path = dicom_dir_choice_dialog(self, self.dicom_dir or "")
+        if path:
+            self.load_dicom(path)
+
+    def load_dicom(self, path):
+        """Load a DICOM folder and show it. False if it could not be loaded (the error is already shown)."""
+        dicoms = load_with_feedback(path)
+        if dicoms is None:
+            return False
+        self.set_volume(dicoms, path)
+        return True
+
+    def set_volume(self, dicoms, dicom_dir):
+        """Show a new CT (dict from load_dicom_files) and clear the selection made on the previous one."""
+        self.volume = dicoms['volume']
+        self.spacing = dicoms['spacing']
+        self.patient_id = dicoms['patient_id']
+        self.n_slices = self.volume.shape[0]
+        self.dicom_dir = dicom_dir
+        self.out_dir = self.out_dir_arg or dicom_dir
+
+        # Clear the selection: slices, polygon (also one being drawn), ROI file
+        self.cranial = None
+        self.caudal = None
+        self.cranial_line.hide()
+        self.caudal_line.hide()
+        self.drawing = False
+        self.draw_points = []
+        self._previous_polygon = []
+        self.draw_preview.setData([], [])
+        if self.polygon_roi is not None:
+            self.imv.getView().removeItem(self.polygon_roi)
+            self.polygon_roi = None
+        self.roi_path = None
+        self.file_label.setText("ROI file: not saved")
+
+        # setImage goes back to slice 0 and fits the view to the new image size
+        self.imv.setImage(self.volume, autoLevels=False, levels=(-250, 400))
+        self.setWindowTitle(f"{APP_NAME} - {dicom_dir}")
+        self.enable_ct_controls(True)
         self.update_slice_label()
         self.update_range_label()
         self.update_polygon_label()
@@ -233,6 +328,9 @@ class RoiViewer(QtWidgets.QWidget):
 
     def update_slice_label(self, *args):
         # sigTimeChanged passes (index, time): we ignore them and read currentIndex directly
+        if self.volume is None:
+            self.slice_label.setText("No CT loaded: File → Open DICOM folder (Ctrl+O)")
+            return
         i = self.imv.currentIndex
         text = f"Slice {i} / {self.n_slices - 1}   (ImageJ: {i + 1})"
         # Colored tag when the current slice is one of the selected ones
@@ -581,33 +679,27 @@ def main():
     parser.add_argument("-r", "--roi", type=str, required=False, help="path to ROI JSON file to load")
     parser.add_argument("-o", "--out", type=str, required=False, help="path to output directory")
     args = parser.parse_args()
+    if args.roi and not args.dicom_dir:
+        parser.error("--roi needs --dicom_dir (a ROI is checked against its CT)")
 
     app = pg.mkQApp(APP_NAME)
     pg.setConfigOptions(imageAxisOrder='row-major')  # Avoid transposed axis
+    # Icon of every window and dialog. Bundled like config.yaml (see packaging/rabbitfat.spec);
+    app.setWindowIcon(QtGui.QIcon(os.path.join(getattr(sys, "_MEIPASS", app_dir()), "assets", "icon.png")))
     install_error_dialog()
 
     config_path = find_config(args.config)
     config = load_config(config_path)
 
-    dicoms = None
-    path = args.dicom_dir
-    while dicoms is None:  # ask again until a valid folder is chosen, or the user cancels
-        if not path:
-            path = dicom_dir_choice_dialog(args)
-            if not path:
-                return 0  # cancelled
-        dicoms = load_with_feedback(path)
-        if dicoms is None:
-            path = None
-
+    # The window opens empty: the CT is chosen with File -> Open DICOM folder, or given with --dicom_dir
     # np.clip((vol + 250) / 650 * 255, 0, 255).astype(np.uint8) - use levels=(0, 255) if slow
-    win = RoiViewer(dicoms['volume'], config, dicom_dir=path, out_dir=args.out,
-                    spacing=dicoms['spacing'], patient_id=dicoms['patient_id'])
+    win = RoiViewer(config, out_dir=args.out)
     win.config_path = config_path
-    win.setWindowTitle(f"{APP_NAME} - {path}")
+    win.setWindowTitle(APP_NAME)
     win.resize(1000, 800)
     win.show()
-    if args.roi:
+    # If the CT fails to load the error is shown and the window stays empty (the user can open another one)
+    if args.dicom_dir and win.load_dicom(args.dicom_dir) and args.roi:
         win.load_roi_file(args.roi)
     return pg.exec()
 
