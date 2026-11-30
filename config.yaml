@@ -1,17 +1,10 @@
-total_thresholds:
+total_thresholds:   # all tissues counted in the total (fat + soft tissue + bone)
   min_hu: -250
   max_hu: 1700
 
-fat_thresholds:
+fat_thresholds:     # fat ("HU Range 2" of the paper)
   min_hu: -250
   max_hu: -24.21
-
-slice_thickness: 1.0
-slice_spacing: 1.0
-
-autodetect_shape: True # or False, if false, the shape must be specified in this file (slice_x, slice_y)
-slice_x: 512
-slice_y: 512
 
 out_of_mask_value: -2000 # Value used to mask out the background in the CT images. This value should be lower than the minimum HU value of interest.
 

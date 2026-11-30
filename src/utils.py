@@ -19,8 +19,7 @@ def load_config(path ='config.yaml'):
     f_conf['fat_thresholds']['min_hu'] = conf.get('fat_thresholds', {}).get('min_hu', -250)
     f_conf['fat_thresholds']['max_hu'] = conf.get('fat_thresholds', {}).get('max_hu', -24.21)
     f_conf['out_of_mask_value'] = conf.get('out_of_mask_value', -2000)
-    f_conf['autodetect_shape'] = conf.get('autodetect_shape', True)
-    f_conf['polygon_offset'] = conf.get('polygon_offset', 0.0)
+    f_conf['polygon_offset'] = conf.get('polygon_offset', 0.5)  # pixel-centre convention of ImageJ and the viewer
 
     return f_conf
 
