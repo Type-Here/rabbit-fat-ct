@@ -115,7 +115,25 @@ Test case: CT of a rabbit head, 147 slices 512×512, slices 6–147 (ImageJ numb
 | 3D fat count inside the outline | — | 1,202 voxels |
 
 The 3D count was also checked against a literal copy of the R loops on random volumes.
-A whole-body case analyzed with the original workflow is still needed for a full check.
+
+Two whole-body cases (512×512, outline of 10 points drawn in the viewer, saved as ROI file) were then compared with the original
+R code (`Counting_Fat_wholeBody_3Dtech.Rmd`, loops unchanged, DICOM read with `oro.dicom`) run on the same slices and the same outline:
+
+| | Case A | Case B |
+|---|---|---|
+| Slices (ImageJ numbering) | 25–468 of 484 | 30–489 of 497 |
+| Fat voxels, original R code | 2,765,034 | 530,610 |
+| Fat voxels, this program | 2,765,034 | 530,610 |
+| Total voxels (−250…1700 HU), original | 31,230,985 | 32,361,820 |
+| Total voxels (−250…1700 HU), this program | 31,230,985 | 32,361,820 |
+| Fat / total | 8.853 % | 1.640 % |
+| Run time, original R code | 10 min 16 s | 10 min 32 s |
+| Run time, this program (DICOM loading included) | 7.7 s | 5.2 s |
+
+All counts are identical. This program is about 80–120 times faster (the two R runs were executed in parallel on the same computer).
+The outline was applied to the images by our code, not by ImageJ, so this checks the counting, not the hand-drawn outline.
+To reproduce the original, note that `oro.dicom` returns the images flipped vertically and in file-name order (not `InstanceNumber`):
+flip them back and sort by `InstanceNumber` before applying an outline.
 
 ---
 
